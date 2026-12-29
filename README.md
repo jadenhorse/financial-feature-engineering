@@ -31,13 +31,31 @@ assert features["trend_3"] == 100
 | Module | Components |
 |---|---|
 | Temporal | Rolling monthly mean, sample standard deviation, extrema, trend, CV |
-| Cross | Categorical/numeric interactions, WOE and IV |
+| Cross | Numeric WOE/IV bins and exact categorical/value interactions |
 | Behavioral | Recency, frequency, monetary value (RFM) |
 | Text | Domain keyword counts, TF-IDF and rule-based labels |
 | Selector | IV filter, correlation pruning, PSI stability filter |
 | Report | Descriptive summaries, text and JSON output |
 
 Trend is calculated in chronological order, oldest to newest. For missing monthly observations, the slope describes the observed sequence, not calendar-time regression.
+
+## WOE / IV behavior
+
+Numeric WOE uses non-overlapping, half-open interval bins with unbounded outer
+edges. Equal values are kept together and every observation is counted.
+The requested minimum sample size applies to finite numeric bins whenever the
+sample size permits; the missing/non-finite bucket is reported separately.
+
+Use `calculate_woe_iv(labels, values, categorical=True)` for numeric-looking
+categorical labels. `CrossFeatureEncoder` fits categorical and exact category ×
+value mappings on the training set, then applies exact matches to unlabeled rows.
+Unseen values fall back to the learned small-category bucket (or neutral zero).
+The exact-value cross is intentionally simple; it is not a continuous numeric
+cross model. Refit on a new training set replaces the old mapping.
+
+IV uses a small probability floor for zero counts. A single-class input returns
+an empty mapping and zero IV. These are exploratory diagnostics; estimate
+out-of-sample performance and calibration separately.
 
 ## Validation and limitations / 验证与限制
 
