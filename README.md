@@ -74,6 +74,28 @@ IV uses a small probability floor for zero counts. A single-class input returns
 an empty mapping and zero IV. These are exploratory diagnostics; estimate
 out-of-sample performance and calibration separately.
 
+## PSI drift diagnostics / 稳定性监控
+
+`compute_psi(expected, actual, n_bins=10)` compares two nonempty numeric
+samples (reference and observed). Quantile cut points are learned only from the
+reference data, repeated cut points are deduplicated, and ties are not split.
+Constant reference samples use explicit below/equal/above groups to detect
+shifts away from the constant. Missing values (`None`, NaN, +/- infinity)
+use their own group and remain in both sample denominators. For an all-missing
+reference sample, the available groups are finite and missing.
+
+Empty samples now raise `ValueError` instead of returning an apparently stable
+zero; invalid nonnumeric inputs also raise. The existing 0.0001 probability
+floor is retained; updated binning can change scores, so recompute baselines
+and revalidate thresholds before comparing old and new monitoring runs.
+`FeatureSelector.select(..., psi_dict={})` now excludes features without an
+available PSI score, whereas `psi_dict=None` explicitly skips PSI filtering.
+Invalid or negative PSI values do not pass the filter.
+
+PSI captures changes in binned empirical distributions; it cannot determine
+causes or guarantee prediction stability. Quantile bins may hide changes
+within a bin. Review sample size, missingness and model performance separately.
+
 ## Validation and limitations / 验证与限制
 
 - The tests check implementation behavior on small, controlled examples; they do not establish real-world predictive accuracy or productivity gains.

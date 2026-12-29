@@ -6,6 +6,8 @@ IV过滤 → 相关性去冗余 → PSI稳定性评估
 """
 
 import math
+from bisect import bisect_right
+from numbers import Real
 from typing import Optional
 
 
@@ -100,7 +102,7 @@ class FeatureSelector:
 
         return [
             name for name in features
-            if name in psi_dict and psi_dict[name] < self.max_psi
+            if name in psi_dict and _valid_psi(psi_dict[name]) and psi_dict[name] < self.max_psi
         ]
 
     def select(
@@ -128,7 +130,7 @@ class FeatureSelector:
             selected = self.remove_correlated(selected, corr_matrix, iv_dict)
 
         # 阶段3: PSI稳定性
-        if psi_dict:
+        if psi_dict is not None:
             selected = self.filter_by_psi(psi_dict, selected)
 
         return selected
@@ -136,6 +138,8 @@ class FeatureSelector:
     @staticmethod
     def psi_stability_level(psi: float) -> str:
         """判断PSI稳定性等级"""
+        if not _valid_psi(psi):
+            raise ValueError("PSI must be finite and nonnegative")
         if psi < 0.1:
             return "稳定"
         elif psi < 0.25:
@@ -144,55 +148,89 @@ class FeatureSelector:
             return "不稳定"
 
 
+def _valid_psi(value):
+    try:
+        return (isinstance(value, Real) and not isinstance(value, bool)
+                and math.isfinite(value) and value >= 0)
+    except OverflowError:
+        return False
+
+
+def _psi_values(values):
+    """Non-finite numeric values and None form an explicit missing bucket."""
+    result = []
+    for value in values:
+        if value is None:
+            result.append(None)
+        elif isinstance(value, bool) or not isinstance(value, Real):
+            raise ValueError("PSI inputs must be real numeric values or None")
+        elif isinstance(value, int):
+            result.append(value)
+        else:
+            try:
+                result.append(value if math.isfinite(value) else None)
+            except OverflowError:
+                raise ValueError("PSI inputs exceed supported numeric range") from None
+    return result
+
+
 def compute_psi(
-    expected: list[float],
-    actual: list[float],
+    expected: list[float | None],
+    actual: list[float | None],
     n_bins: int = 10,
 ) -> float:
-    """
-    计算PSI（Population Stability Index）
+    """Compute PSI using baseline-only bins and a separate missing bucket.
 
-    Args:
-        expected: 期望分布（训练集）的值
-        actual: 实际分布（测试集/线上）的值
-        n_bins: 分箱数量
-
-    Returns:
-        PSI值
+    n_bins is the target number of quantile bins for nonconstant numeric data.
+    Ties are never split. Constant baselines use below/equal/above buckets;
+    all-missing baselines use a single finite bucket and a missing bucket.
+    Empty samples are undefined (ValueError), not zero drift. The original
+    0.0001 probability floor is retained for comparison with prior scores.
     """
+    if isinstance(n_bins, bool) or not isinstance(n_bins, int) or n_bins < 2:
+        raise ValueError("n_bins must be an integer of at least 2")
+    expected, actual = _psi_values(expected), _psi_values(actual)
     if not expected or not actual:
-        return 0.0
+        raise ValueError("PSI requires nonempty expected and actual samples")
 
-    # 基于expected的分箱边界
-    sorted_exp = sorted(expected)
-    bin_edges = []
-    for i in range(1, n_bins):
-        idx = int(len(sorted_exp) * i / n_bins)
-        bin_edges.append(sorted_exp[min(idx, len(sorted_exp) - 1)])
+    finite = sorted(v for v in expected if v is not None)
+    if not finite:
+        n_numeric = 1
 
-    # 添加首尾
-    all_values = sorted_exp + sorted(actual)
-    bin_edges = [min(all_values) - 0.001] + bin_edges + [max(all_values) + 0.001]
+        def numeric_bin(value):
+            return 0
+    elif finite[0] == finite[-1]:
+        pivot = finite[0]
+        n_numeric = 3
 
-    # 计算各箱占比
-    def get_proportions(values, edges):
-        counts = [0] * (len(edges) - 1)
-        for v in values:
-            for i in range(len(edges) - 1):
-                if edges[i] <= v < edges[i + 1]:
-                    counts[i] += 1
-                    break
-        total = sum(counts)
-        return [c / total if total > 0 else 0 for c in counts]
+        def numeric_bin(value):
+            return 0 if value < pivot else 2 if value > pivot else 1
+    else:
+        # Use only reference quantiles. No +/- epsilon endpoints that can round
+        # back to the same value at large magnitudes. bisect covers both tails.
+        # Bound iteration by sample size, so repeated cut points are not created.
+        target = min(n_bins, len(finite))
+        edges = sorted({finite[(len(finite) * i) // target]
+                        for i in range(1, target)
+                        if finite[(len(finite) * i) // target] > finite[0]})
+        if not edges:
+            # Heavy ties can put all requested quantiles at the minimum.
+            edges = [finite[-1]]
+        n_numeric = len(edges) + 1
 
-    exp_props = get_proportions(expected, bin_edges)
-    act_props = get_proportions(actual, bin_edges)
+        def numeric_bin(value):
+            return bisect_right(edges, value)
 
-    # 计算PSI
+    def proportions(values):
+        counts = [0] * (n_numeric + 1)
+        for value in values:
+            counts[n_numeric if value is None else numeric_bin(value)] += 1
+        return [count / len(values) for count in counts]
+
+    # Keep all records, including missing values, in both denominators.
+    exp_props, act_props = proportions(expected), proportions(actual)
     psi = 0.0
     for ep, ap in zip(exp_props, act_props):
-        ep = max(ep, 0.0001)
-        ap = max(ap, 0.0001)
+        ep, ap = max(ep, 0.0001), max(ap, 0.0001)
         psi += (ap - ep) * math.log(ap / ep)
-
     return round(psi, 6)
