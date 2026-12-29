@@ -16,7 +16,19 @@ python -m feature_engineering.run_example
 python -m unittest discover -s tests -v
 ```
 
-The example uses synthetic data only and prints JSON. No API keys, real customer records or external datasets are needed.
+The example uses synthetic data only and prints JSON. No API keys, real customer records or external datasets are needed. To install from the repository (not from PyPI):
+
+```bash
+python -m pip install .
+financial-feature-demo
+financial-feature-demo --report
+```
+
+The `--report` example generates [examples/sample_report.json](examples/sample_report.json)
+from deterministic synthetic observations and labels. Its numbers are computed by the
+toolkit and the timestamp is a fixture marker, not a real reporting date.
+To regenerate the exact example from the checkout, run
+`python -m feature_engineering.run_example --report > examples/sample_report.json`.
 
 ```python
 from feature_engineering import TemporalFeatureGenerator
@@ -107,6 +119,13 @@ within a bin. Review sample size, missingness and model performance separately.
 ## Contributing / 参与贡献
 
 Small reproducible bug reports, focused regression tests and improvements to examples are welcome. Describe expected and actual behavior, include a minimal synthetic example, and run the tests above before submitting a change.
+
+To verify a release locally, install build tools once (`python -m pip install "setuptools>=77" wheel`)
+and run `python scripts/check_release.py`. This checks unit tests, builds a wheel with
+package-index access disabled, installs it in a fresh virtual environment without
+runtime dependencies, and verifies both installed synthetic examples outside the
+source checkout. GitHub Actions runs the same checks on Python 3.10, 3.12 and 3.13.
+Only the initial build-tool setup requires network access.
 
 ## License
 

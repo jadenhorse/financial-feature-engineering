@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "financial-feature-engineering"
+version = "0.1.0"
+description = "Experimental, interpretable financial feature engineering utilities"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.urls]
+Repository = "https://github.com/jadenhorse/financial-feature-engineering"
+Issues = "https://github.com/jadenhorse/financial-feature-engineering/issues"
+
+[project.scripts]
+financial-feature-demo = "feature_engineering.run_example:main"
+
+[tool.setuptools.packages.find]
+include = ["feature_engineering*"]
