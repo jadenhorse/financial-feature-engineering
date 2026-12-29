@@ -39,6 +39,23 @@ assert features["trend_3"] == 100
 
 Trend is calculated in chronological order, oldest to newest. For missing monthly observations, the slope describes the observed sequence, not calendar-time regression.
 
+## RFM cutoff semantics / 行为特征时点
+
+Pass an explicit `reference_date="YYYY-MM-DD"` when reproducing training or
+evaluation samples. All events after that day are excluded from **every**
+statistic (including decay, frequency and amounts). Day zero and the window
+boundary (`0 <= age_days <= window`) are inclusive. Empty or future-only
+histories use recency -1 and zero for every configured window, with the same
+feature names as nonempty histories. Invalid or missing event dates and
+non-finite or non-numeric amounts in the included history raise an error;
+missing amount keys retain the previous zero default.
+
+Dates alone cannot establish when an event was actually known. For
+point-in-time model evaluation, also ensure the input reflects information
+available by the cutoff (late-arriving records and intraday cutoffs must be
+handled upstream). Recompute historical features and refit after upgrading
+if a prior run included post-cutoff events.
+
 ## WOE / IV behavior
 
 Numeric WOE uses non-overlapping, half-open interval bins with unbounded outer
