@@ -1,138 +1,56 @@
-# Financial Feature Engineering Toolkit 📊
+# Financial Feature Engineering Toolkit
 
-> **金融风控特征工程工具包** — 将原始金融数据转化为高区分度风控特征，覆盖时序、交叉、行为、文本四大特征族，支持自动化特征选择与评估。
+**Lightweight, interpretable feature engineering for tabular financial data.**  
+面向金融数据分析的轻量级可解释特征工程工具包。
 
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+Python 3.10+ · MIT · No runtime dependencies
 
-## 🎯 业务背景
+This repository provides experimental Python utilities for computing time-series statistics, categorical cross-features, RFM behavior features, keyword-based text features, and IV/PSI-based diagnostics. It is intended for learning, prototyping and reproducible experiments, not automated lending decisions.
 
-在信贷风控建模中，特征工程决定了模型上限。本工具包将百融云创SaaS平台中反复验证的特征工程经验系统化，提供从原始数据到生产级特征的完整管线，将特征开发周期从**周级缩短到小时级**。
-
-## ✨ 核心功能
-
-| 功能 | 描述 |
-|------|------|
-| 📈 时序特征族 | 滑动窗口统计（均值/极值/趋势/波动率），支持1/3/6/12月窗口 |
-| 🔀 交叉特征族 | 类别×数值交叉编码，自动生成WOE/IV评估 |
-| 🧠 行为特征族 | RFM模型 + 行为序列编码（最近/频率/金额/衰减） |
-| 📝 文本特征族 | 关键词TF-IDF + 语义标签映射，零依赖实现 |
-| 🏆 特征选择器 | IV过滤 + 相关性去冗余 + 稳定性评估（PSI）三阶段筛选 |
-| 📊 特征评估报告 | 自动生成特征分布、区分度、稳定性全量报告 |
-
-## 📐 系统架构
-
-```
-┌──────────────┐    ┌──────────────┐    ┌──────────────┐    ┌──────────────┐
-│  原始数据层   │ →  │  特征生成层   │ →  │  特征筛选层   │ →  │  输出交付层   │
-│              │    │              │    │              │    │              │
-│ · 交易流水   │    │ · 时序统计   │    │ · IV过滤     │    │ · 特征报告   │
-│ · 行为日志   │    │ · 交叉编码   │    │ · 相关性去冗 │    │ · WOE字典    │
-│ · 文本数据   │    │ · RFM计算    │    │ · PSI稳定性  │    │ · 模型就绪DF │
-│ · 标签数据   │    │ · 文本映射   │    │ · Top-K排序  │    │ · 上线清单   │
-└──────────────┘    └──────────────┘    └──────────────┘    └──────────────┘
-```
-
-## 🚀 快速开始
+## Quick start / 快速开始
 
 ```bash
-pip install -r requirements.txt
-
-# 运行示例
+git clone https://github.com/jadenhorse/financial-feature-engineering.git
+cd financial-feature-engineering
 python -m feature_engineering.run_example
-
-# 或在Jupyter中交互探索
-jupyter notebook notebooks/feature_exploration.ipynb
+python -m unittest discover -s tests -v
 ```
 
-## 📊 特征族详解
+The example uses synthetic data only and prints JSON. No API keys, real customer records or external datasets are needed.
 
-### 1. 时序特征族 (Temporal Features)
+```python
+from feature_engineering import TemporalFeatureGenerator
 
-```
-输入: 用户月度交易流水
-输出: 多窗口统计特征
-
-窗口: 1月 / 3月 / 6月 / 12月
-统计: mean, std, min, max, trend, cv
-衍生: 环比变化率, 同比变化率, 波动率指数
+features = TemporalFeatureGenerator(windows=[3]).generate([100, 200, 300])
+assert features["mean_3"] == 200
+assert features["trend_3"] == 100
 ```
 
-### 2. 交叉特征族 (Cross Features)
+## What's included / 功能
 
-```
-输入: 类别变量 + 数值变量
-输出: WOE编码交叉特征
+| Module | Components |
+|---|---|
+| Temporal | Rolling monthly mean, sample standard deviation, extrema, trend, CV |
+| Cross | Categorical/numeric interactions, WOE and IV |
+| Behavioral | Recency, frequency, monetary value (RFM) |
+| Text | Domain keyword counts, TF-IDF and rule-based labels |
+| Selector | IV filter, correlation pruning, PSI stability filter |
+| Report | Descriptive summaries, text and JSON output |
 
-方法: 类别×数值 → 分箱 → WOE计算 → IV评估
-阈值: IV > 0.02 (弱), > 0.1 (中), > 0.3 (强)
-```
+Trend is calculated in chronological order, oldest to newest. For missing monthly observations, the slope describes the observed sequence, not calendar-time regression.
 
-### 3. 行为特征族 (Behavioral Features)
+## Validation and limitations / 验证与限制
 
-```
-输入: 用户行为日志（登录/点击/申请）
-输出: RFM + 序列特征
+- The tests check implementation behavior on small, controlled examples; they do not establish real-world predictive accuracy or productivity gains.
+- Fit transformations on training data only and independently evaluate held-out data. Check leakage, missing values, drift, fairness, calibration, and regulatory requirements before any real-world use.
+- IV/PSI thresholds are configurable heuristics, not evidence of suitability for lending decisions.
+- Do not upload identifiable customer data, proprietary employer material, or credentials. Use synthetic or appropriately licensed data for contributions.
+- This toolkit is a work in progress and not production-certified.
 
-R(最近): 距今天数
-F(频率): 窗口内次数
-M(金额): 窗口内总额
-衰减: exp(-λ·Δt) 加权
-```
+## Contributing / 参与贡献
 
-### 4. 文本特征族 (Text Features)
+Small reproducible bug reports, focused regression tests and improvements to examples are welcome. Describe expected and actual behavior, include a minimal synthetic example, and run the tests above before submitting a change.
 
-```
-输入: 非结构化文本（新闻/公告/备注）
-输出: 关键词特征 + 语义标签
+## License
 
-方法: 领域词典匹配 + TF-IDF权重
-标签: 融资/风险/中标/负面/正面
-```
-
-## 🧪 测试
-
-```bash
-python -m pytest tests/ -v
-```
-
-覆盖：时序特征计算、WOE/IV编码、RFM计算、特征选择管线、输出schema。
-
-## 📁 项目结构
-
-```
-financial-feature-engineering/
-├── feature_engineering/
-│   ├── __init__.py
-│   ├── temporal.py          # 时序特征生成器
-│   ├── cross.py             # 交叉特征 + WOE/IV编码
-│   ├── behavioral.py        # RFM + 行为序列特征
-│   ├── text_features.py     # 文本关键词 + 语义标签
-│   ├── selector.py          # 三阶段特征选择器
-│   └── report.py            # 特征评估报告生成
-├── tests/
-│   └── test_features.py     # 单元测试
-├── examples/
-│   └── sample_features.json # 示例输出
-├── notebooks/
-│   └── feature_exploration.ipynb
-└── requirements.txt
-```
-
-## 🔧 技术亮点
-
-1. **纯Python实现** — 核心特征计算零外部依赖，pandas/numpy可选加速
-2. **风控领域知识编码** — IV/PSI/WOE等金融风控标准指标内置
-3. **三阶段特征筛选** — IV过滤→相关性去冗→PSI稳定性，确保上线质量
-4. **可解释性优先** — 每个特征附带业务含义说明和区分度评估
-
-## 👤 适用场景
-
-- 银行信贷风控模型特征工程
-- 保险理赔欺诈检测特征开发
-- 供应链金融风险评估
-- 金融数据产品特征平台搭建
-
-## 📄 License
-
-MIT
+[MIT](LICENSE)

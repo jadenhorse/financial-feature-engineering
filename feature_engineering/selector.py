@@ -59,32 +59,22 @@ class FeatureSelector:
         Returns:
             去冗余后的特征列表
         """
-        selected = list(features)
-        removed = set()
-
-        for i, feat_a in enumerate(features):
-            if feat_a in removed:
+        # Highest-IV features win first. A discarded feature cannot
+        # eliminate another candidate later in the scan.
+        ranked = sorted(features, key=lambda f: -iv_dict.get(f, 0)) if iv_dict else features
+        selected = []
+        for candidate in ranked:
+            if any(
+                abs(corr_matrix.get(candidate, {}).get(
+                    kept, corr_matrix.get(kept, {}).get(candidate, 0)
+                )) > self.max_corr
+                for kept in selected
+            ):
                 continue
-            for feat_b in features[i + 1 :]:
-                if feat_b in removed:
-                    continue
+            selected.append(candidate)
 
-                corr = corr_matrix.get(feat_a, {}).get(feat_b, 0)
-                if abs(corr) > self.max_corr:
-                    # 保留IV更高的特征
-                    if iv_dict:
-                        iv_a = iv_dict.get(feat_a, 0)
-                        iv_b = iv_dict.get(feat_b, 0)
-                        drop = feat_b if iv_a >= iv_b else feat_a
-                    else:
-                        # 无IV信息时保留排在前面的
-                        drop = feat_b
-
-                    removed.add(drop)
-                    if drop in selected:
-                        selected.remove(drop)
-
-        return selected
+        # Preserve caller order for the returned subset.
+        return [feature for feature in features if feature in selected]
 
     def filter_by_psi(
         self,

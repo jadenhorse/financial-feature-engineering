@@ -88,7 +88,7 @@ class TemporalFeatureGenerator:
             start_month = latest_month - window + 1
             window_values = [
                 monthly_values[m]
-                for m in sorted_months
+                for m in reversed(sorted_months)
                 if start_month <= m <= latest_month
             ]
 
