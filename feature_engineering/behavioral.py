@@ -6,7 +6,7 @@ RFM特征生成器 — 行为序列特征
 """
 
 import math
-from datetime import datetime, timedelta
+from datetime import datetime, date
 from typing import Optional
 
 
@@ -19,8 +19,18 @@ class RFMFeatureGenerator:
             decay_lambda: 时间衰减系数，越大衰减越快
             windows: 统计窗口列表（天数），默认[7, 30, 90, 180]
         """
+        try:
+            valid_decay = (isinstance(decay_lambda, (int, float))
+                           and not isinstance(decay_lambda, bool)
+                           and math.isfinite(decay_lambda) and decay_lambda >= 0)
+        except OverflowError:
+            valid_decay = False
+        if not valid_decay:
+            raise ValueError("decay_lambda must be finite and nonnegative")
         self.decay_lambda = decay_lambda
-        self.windows = windows or [7, 30, 90, 180]
+        self.windows = list(windows or [7, 30, 90, 180])
+        if any(isinstance(w, bool) or not isinstance(w, int) or w <= 0 for w in self.windows):
+            raise ValueError("windows must contain positive integer days")
 
     def compute_rfm(
         self,
@@ -32,40 +42,45 @@ class RFMFeatureGenerator:
 
         Args:
             events: 行为事件列表，每个事件包含 date, amount 字段
-            reference_date: 参考日期（默认今天）
+            reference_date: 参考日期（默认今天），含当天且排除未来事件
 
         Returns:
             RFM特征字典
         """
-        if not events:
+        # The reference day is inclusive and must be evaluated before aggregating
+        # any behavior; transactions after it would leak future information.
+        ref = (datetime.strptime(reference_date, "%Y-%m-%d").date()
+               if reference_date is not None else date.today())
+        history = []
+        for event in events:
+            try:
+                event_day = datetime.strptime(event["date"], "%Y-%m-%d").date()
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("each event needs a valid YYYY-MM-DD date") from None
+            age = (ref - event_day).days
+            if age < 0:
+                continue
+            amount = event.get("amount", 0)
+            try:
+                valid = (isinstance(amount, (int, float)) and not isinstance(amount, bool)
+                         and math.isfinite(amount))
+            except OverflowError:
+                valid = False
+            if not valid:
+                raise ValueError("event amount must be finite numeric data")
+            history.append((age, amount))
+        if not history:
             return self._empty_rfm()
 
-        ref = (
-            datetime.strptime(reference_date, "%Y-%m-%d")
-            if reference_date
-            else datetime.now()
-        )
-
-        # 按日期排序
-        sorted_events = sorted(events, key=lambda e: e.get("date", ""), reverse=True)
-        latest_date_str = sorted_events[0].get("date", "")
-        if not latest_date_str:
-            return self._empty_rfm()
-
-        latest_date = datetime.strptime(latest_date_str, "%Y-%m-%d")
-        recency = (ref - latest_date).days
-
-        amounts = [e.get("amount", 0) for e in sorted_events]
-        frequency = len(events)
+        history.sort(key=lambda record: record[0])
+        recency = history[0][0]
+        amounts = [amount for _, amount in history]
+        frequency = len(history)
         monetary = sum(amounts)
-
-        # 指数衰减加权金额
-        decay_amounts = []
-        for e in sorted_events:
-            event_date = datetime.strptime(e.get("date", ref.strftime("%Y-%m-%d")), "%Y-%m-%d")
-            delta_days = (ref - event_date).days
-            decay_weight = math.exp(-self.decay_lambda * delta_days / 30)
-            decay_amounts.append(e.get("amount", 0) * decay_weight)
+        decay_amounts = [
+            amount * math.exp(-self.decay_lambda * (age / 30))
+            for age, amount in history
+        ]
 
         decay_monetary = sum(decay_amounts)
 
@@ -92,14 +107,8 @@ class RFMFeatureGenerator:
 
         # 多窗口行为特征
         for window in self.windows:
-            window_events = [
-                e
-                for e in sorted_events
-                if (ref - datetime.strptime(e.get("date", ref.strftime("%Y-%m-%d")), "%Y-%m-%d")).days
-                <= window
-            ]
-            w_freq = len(window_events)
-            w_amounts = [e.get("amount", 0) for e in window_events]
+            w_amounts = [amount for age, amount in history if age <= window]
+            w_freq = len(w_amounts)
             w_total = sum(w_amounts)
 
             features[f"freq_{window}d"] = w_freq
@@ -123,14 +132,15 @@ class RFMFeatureGenerator:
         Returns:
             {user_id: {rfm_features}} 的字典
         """
+        # Every user in a batch shares the same as-of day, even at midnight.
+        ref = reference_date if reference_date is not None else date.today().isoformat()
         results = {}
         for user_id, events in user_events.items():
-            results[user_id] = self.compute_rfm(events, reference_date)
+            results[user_id] = self.compute_rfm(events, ref)
         return results
 
-    @staticmethod
-    def _empty_rfm() -> dict:
-        return {
+    def _empty_rfm(self) -> dict:
+        features = {
             "recency_days": -1,
             "frequency": 0,
             "monetary_total": 0.0,
@@ -140,3 +150,8 @@ class RFMFeatureGenerator:
             "monetary_max": 0.0,
             "monetary_min": 0.0,
         }
+        for window in self.windows:
+            features[f"freq_{window}d"] = 0
+            features[f"amt_{window}d"] = 0.0
+            features[f"amt_avg_{window}d"] = 0.0
+        return features
